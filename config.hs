@@ -10,11 +10,13 @@ import Caddy (CaddyConfiguration (..), caddyServiceConfiguredFor, caddySiteConfi
 import Cardano (CardanoNetwork (..))
 import qualified Cardano
 import qualified CardanoUp
+import Llama (LlamaConfig (..), LlamaModel (..), llamaService)
 import Propellor
 import Propellor.Base (combineModes, liftIO, removeDirectoryRecursive, withPrivData, (</>))
 import qualified Propellor.Property.Apt as Apt
 import qualified Propellor.Property.Brew as Brew
 import qualified Propellor.Property.Cron as Cron
+import qualified Propellor.Property.Darwin as Darwin
 import qualified Propellor.Property.Docker as Docker
 import qualified Propellor.Property.File as File
 import Propellor.Property.Firewall (Chain (..), ConnectionState (..), Proto (..), Rules (..), Table (..), Target (..), rule)
@@ -84,6 +86,7 @@ mac_mini_2 =
       & osDarwin ARM64
       & User.spinUser (User "arnaud")
       & macProps
+      & Darwin.running llamaServer
 
 macProps :: Property Darwin
 macProps =
@@ -91,6 +94,14 @@ macProps =
     <> Brew.installed "sqlite"
     <> Brew.installed "htop"
     <> Brew.installed "llama.cpp"
+
+llamaServer =
+  llamaService
+    LlamaConfig
+      { llamaModel = HuggingFaceModel "Andycurrent/gemma-3-4b-it-uncensored-v2-GGUF"
+      , llamaEmbeddings = False
+      , llamaPort = 9900
+      }
 
 clermont :: Host
 clermont =
