@@ -269,6 +269,7 @@ radicleSeedInstalled userName =
     , SeedAll "rad:z3RkvuMJdX4uY1Sk2AegLZXHwhDgD" []
     , SeedAll "rad:z3HkJisy8bCtTZqhWLD6zTtxUkYVW" []
     , SeedAll "rad:z26Q59PxzzVuQE3CihddLq1PZJQqU" []
+    , SeedAll "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw" []
     ]
 
 data Seed
