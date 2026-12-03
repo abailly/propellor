@@ -742,6 +742,11 @@ cardano =
         `requires` File.ownerGroup "/var/www/lambdanant.es" user userGrp
         `requires` dirExists "/var/www/lambdanant.es/public_html"
         `requires` dirExists "/var/www/lambdanant.es"
+      & caddySiteConfigured lambdaFrance lambdaFranceConfiguration Nothing
+        `requires` File.ownerGroup "/var/www/lambdafrance.fr/public_html" user userGrp
+        `requires` File.ownerGroup "/var/www/lambdafrance.fr" user userGrp
+        `requires` dirExists "/var/www/lambdafrance.fr/public_html"
+        `requires` dirExists "/var/www/lambdafrance.fr"
  where
   user = User "curry"
   userGrp = Group "curry"
@@ -753,10 +758,17 @@ cardano =
   lambdaNantesFr = "lambdanantes.fr"
   ciHydraBzh = "ci.hydra.bzh"
   lambdaNantesConfiguration = StaticFiles (htmlDir lambdaNantes)
+
+  lambdaFrance = "lambdafrance.fr"
+  lambdaFranceConfiguration = StaticFiles (htmlDir lambdaFrance)
+
   -- ReverseProxy "127.0.0.1" anubisPort [HeaderUp "X-Real-Ip" "{remote_host}"]
   ciCaddyConfiguration = WithBasicAuth $ StaticFiles (htmlDir ciHydraBzh)
 
-  reposCI = [Radicle.RID "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq"]
+  reposCI =
+    [ Radicle.RID "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq"
+    , Radicle.RID "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw"
+    ]
 
 firewall :: Property OS
 firewall =
