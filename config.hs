@@ -794,7 +794,7 @@ hasLfiCron configFile user =
 -- This still requires manual login from the host
 hasLfiConfig :: User -> Property OS
 hasLfiConfig user =
-  withPrivData (PrivFile "lfi.config") anyContext $ \getLfiConfig ->
+  withPrivData (PrivFile "lfi.config") (Context "cardano.hydra.bzh") $ \getLfiConfig ->
     property "configure lfi" $ do
       getLfiConfig $ \(PrivData lfiConfig) -> do
         home <- liftIO $ User.homedir user
