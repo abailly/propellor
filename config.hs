@@ -745,7 +745,7 @@ cardano =
       & caddySiteConfigured pankzsoftNet pankzsoftNetConfiguration Nothing
         `requires` makeWebDir "pankzsoft.net"
       & hasLfiCron configFile user
-        `requires` hasLfiConfig user
+        `requires` hasLfiConfig user userGrp
  where
   makeWebDir domain =
     File.ownerGroup ("/var/www/" <> domain <> "/public_html") user userGrp
@@ -799,14 +799,17 @@ hasLfiCron configFile user =
 
 -- Pulls configuration file from private data
 -- This still requires manual login from the host
-hasLfiConfig :: User -> Property OS
-hasLfiConfig user =
+hasLfiConfig :: User -> Group -> Property OS
+hasLfiConfig user group =
   withPrivData (PrivFile "lfi.config") (Context "cardano.hydra.bzh") $ \getLfiConfig ->
-    property "configure lfi" $ do
+    property' "configure lfi" $ \w -> do
       getLfiConfig $ \(PrivData lfiConfig) -> do
         home <- liftIO $ User.homedir user
-        liftIO $ File.writeFileContent NormalWrite (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
-        pure MadeChange
+        ensureProperty
+          w
+          ( File.hasContentProtected (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
+              `before` File.applyPath home ".config/lfi/lfi.config" (\f -> File.ownerGroup f user group)
+          )
 
 firewall :: Property OS
 firewall =
