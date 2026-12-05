@@ -20,6 +20,7 @@ import qualified Propellor.Property.Brew as Brew
 import qualified Propellor.Property.Cron as Cron
 import qualified Propellor.Property.Darwin as Darwin
 import qualified Propellor.Property.Docker as Docker
+import Propellor.Property.File (FileWriteMode (..))
 import qualified Propellor.Property.File as File
 import Propellor.Property.Firewall (Chain (..), ConnectionState (..), Proto (..), Rules (..), Table (..), Target (..), rule)
 import qualified Propellor.Property.Firewall as Firewall
@@ -738,16 +739,20 @@ cardano =
       & caddySiteConfigured lambdaNantesFr lambdaNantesConfiguration Nothing
       & caddySiteConfigured lambdaNantes lambdaNantesConfiguration Nothing
         --        `requires` anubisConfigured lambdaNantes (htmlDir lambdaNantes)
-        `requires` File.ownerGroup "/var/www/lambdanant.es/public_html" user userGrp
-        `requires` File.ownerGroup "/var/www/lambdanant.es" user userGrp
-        `requires` dirExists "/var/www/lambdanant.es/public_html"
-        `requires` dirExists "/var/www/lambdanant.es"
+        `requires` makeWebDir lambdaNantes
       & caddySiteConfigured lambdaFrance lambdaFranceConfiguration Nothing
-        `requires` File.ownerGroup "/var/www/lambdafrance.fr/public_html" user userGrp
-        `requires` File.ownerGroup "/var/www/lambdafrance.fr" user userGrp
-        `requires` dirExists "/var/www/lambdafrance.fr/public_html"
-        `requires` dirExists "/var/www/lambdafrance.fr"
+        `requires` makeWebDir "lambdafrance.fr"
+      & caddySiteConfigured pankzsoftNet pankzsoftNetConfiguration Nothing
+        `requires` makeWebDir "pankzsoft.net"
+      & hasLfiCron configFile user
+        `requires` hasLfiConfig user
  where
+  makeWebDir domain =
+    File.ownerGroup ("/var/www/" <> domain <> "/public_html") user userGrp
+      `requires` File.ownerGroup ("/var/www/" <> domain) user userGrp
+      `requires` dirExists ("/var/www/" <> domain <> "/public_html")
+      `requires` dirExists ("/var/www/" <> domain)
+
   user = User "curry"
   userGrp = Group "curry"
 
@@ -762,13 +767,39 @@ cardano =
   lambdaFrance = "lambdafrance.fr"
   lambdaFranceConfiguration = StaticFiles (htmlDir lambdaFrance)
 
+  pankzsoftNet = "pankzsoft.net"
+  pankzsoftNetConfiguration = StaticFiles (htmlDir pankzsoftNet)
+  configFile = "/home/curry/.config/lfi/lfi.conf"
+
   -- ReverseProxy "127.0.0.1" anubisPort [HeaderUp "X-Real-Ip" "{remote_host}"]
   ciCaddyConfiguration = WithBasicAuth $ StaticFiles (htmlDir ciHydraBzh)
 
   reposCI =
     [ Radicle.RID "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq"
     , Radicle.RID "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw"
+    , Radicle.RID "rad:z2WXmoGCTkZ4UauYjFJjcTfJQuEvE"
     ]
+
+hasLfiCron :: FilePath -> User -> Property OS
+hasLfiCron configFile user =
+  property' ("Configure calendar extraction for " <> show user) $ \w -> do
+    home <- liftIO $ User.homedir user
+    ensureProperty
+      w
+      (Cron.job "actions populaires" (Cron.Times "40 * * * *") user home lfiCmd)
+ where
+  lfiCmd = "/home/curry/.local/bin/lfi --config " <> configFile <> " sync"
+
+-- Pulls configuration file from private data
+-- This still requires manual login from the host
+hasLfiConfig :: User -> Property OS
+hasLfiConfig user =
+  withPrivData (PrivFile "lfi.config") anyContext $ \getLfiConfig ->
+    property "configure lfi" $ do
+      getLfiConfig $ \(PrivData lfiConfig) -> do
+        home <- liftIO $ User.homedir user
+        liftIO $ File.writeFileContent NormalWrite (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
+        pure MadeChange
 
 firewall :: Property OS
 firewall =

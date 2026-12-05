@@ -304,11 +304,10 @@ seeding user radicleDir seeds =
 
 serviceConfigured :: User -> Property OS
 serviceConfigured user@(User userName) =
-  tightenTargets $
-    propertyList "Radicle node configured" $
-      props
-        & configFileForNode user configFile
-        & serviceFileForNode
+  propertyList "Radicle node configured" $
+    props
+      & configFileForNode user configFile
+      & serviceFileForNode
  where
   serviceFileForNode :: Property OS
   serviceFileForNode =
