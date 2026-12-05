@@ -788,7 +788,14 @@ hasLfiCron configFile user =
       w
       (Cron.job "actions populaires" (Cron.Times "40 * * * *") user home lfiCmd)
  where
-  lfiCmd = "/home/curry/.local/bin/lfi --config " <> configFile <> " sync"
+  lfiCmd =
+    "podman run --rm "
+      <> "-v \""
+      <> configFile
+      <> "\":/etc/lfi.conf:ro"
+      <> "-v /home/curry/.cache/lfi:/data "
+      <> "-v /var/www/pankzsoft.net/public_html:/out "
+      <> "lfi sync"
 
 -- Pulls configuration file from private data
 -- This still requires manual login from the host
