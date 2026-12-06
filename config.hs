@@ -786,7 +786,12 @@ hasLfiCron configFile user =
     home <- liftIO $ User.homedir user
     ensureProperty
       w
-      (Cron.job "actions populaires" (Cron.Times "40 * * * *") user home lfiCmd)
+      ( Cron.job "actions populaires" (Cron.Times "50 * * * *") user home lfiCmd
+          -- The latter is needed to run podman as user as by default it requires
+          -- systemd "account" for the user
+          -- https://oneuptime.com/blog/post/2026-03-18-use-loginctl-enable-linger-rootless-podman/view
+          <> (tightenTargets $ scriptProperty ["loginctl enable-linger " <> show user] `assume` MadeChange)
+      )
  where
   lfiCmd =
     "podman run --rm "
@@ -810,6 +815,8 @@ hasLfiConfig user group =
           ( File.hasContentProtected (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
               `requires` dirExists (home </> ".config" </> "lfi")
               `requires` dirExists (home </> ".config")
+              `requires` dirExists (home </> ".cache" </> "lfi")
+              `requires` dirExists (home </> ".cache")
               <> File.applyPath home ".config/lfi/lfi.config" (\f -> File.ownerGroup f user group)
           )
 
