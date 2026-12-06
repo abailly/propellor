@@ -769,7 +769,7 @@ cardano =
 
   pankzsoftNet = "pankzsoft.net"
   pankzsoftNetConfiguration = StaticFiles (htmlDir pankzsoftNet)
-  configFile = "/home/curry/.config/lfi/lfi.conf"
+  configFile = "/home/curry/.config/lfi/lfi.config"
 
   -- ReverseProxy "127.0.0.1" anubisPort [HeaderUp "X-Real-Ip" "{remote_host}"]
   ciCaddyConfiguration = WithBasicAuth $ StaticFiles (htmlDir ciHydraBzh)
