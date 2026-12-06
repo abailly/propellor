@@ -809,8 +809,8 @@ hasLfiConfig user group =
           w
           ( File.hasContentProtected (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
               `requires` File.applyPath home ".config/lfi/lfi.config" (\f -> File.ownerGroup f user group)
-              `requires` dirExists (home </> "config" </> "lfi")
-              `requires` dirExists (home </> "config")
+              `requires` dirExists (home </> ".config" </> "lfi")
+              `requires` dirExists (home </> ".config")
           )
 
 firewall :: Property OS
