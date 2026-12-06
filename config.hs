@@ -790,9 +790,10 @@ hasLfiCron configFile user =
           -- The latter is needed to run podman as user as by default it requires
           -- systemd "account" for the user
           -- https://oneuptime.com/blog/post/2026-03-18-use-loginctl-enable-linger-rootless-podman/view
-          <> (tightenTargets $ scriptProperty ["loginctl enable-linger " <> show user] `assume` MadeChange)
+          <> (tightenTargets $ scriptProperty ["loginctl enable-linger " <> show userName] `assume` MadeChange)
       )
  where
+  User userName = user
   lfiCmd =
     "podman run --rm "
       <> "-v \""
