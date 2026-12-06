@@ -819,6 +819,7 @@ hasLfiConfig user group =
               `requires` dirExists (home </> ".cache" </> "lfi")
               `requires` dirExists (home </> ".cache")
               <> File.applyPath home ".config/lfi/lfi.config" (\f -> File.ownerGroup f user group)
+              <> File.applyPath home ".cache/lfi" (\f -> File.ownerGroup f user group)
           )
 
 firewall :: Property OS
