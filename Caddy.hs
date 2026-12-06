@@ -17,7 +17,7 @@ import Base (OS)
 import Data.String (IsString)
 import Data.Word (Word16)
 import Propellor
-import Propellor.Base (liftIO, withPrivData)
+import Propellor.Base (withPrivData)
 import qualified Propellor.Property.Apt as Apt
 import qualified Propellor.Property.File as File
 import qualified Propellor.Property.Systemd as Systemd
