@@ -798,7 +798,7 @@ hasLfiCron configFile user =
     "podman run --rm "
       <> "-v \""
       <> configFile
-      <> "\":/etc/lfi.conf:ro"
+      <> "\":/etc/lfi.conf:ro "
       <> "-v /home/curry/.cache/lfi:/data "
       <> "-v /var/www/pankzsoft.net/public_html:/out "
       <> "lfi sync"
