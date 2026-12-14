@@ -56,6 +56,8 @@ data CaddyConfiguration
   | NamedMatcher String [Matcher]
   | CGI CGIConfiguration
   | Directives [CaddyConfiguration]
+  | -- | Permanent redirect (308) of an exact path to another URL
+    Redirect String String
   deriving (Show, Eq)
 
 data ReverseProxyOption
@@ -89,6 +91,8 @@ toConfigBlock htPasswdContent domain configuration =
         "handle " <> show matcher <> " { " : concatMap directives configs <> ["}"]
       (HandlePath matcher configs) ->
         "handle_path " <> show matcher <> " { " : concatMap directives configs <> ["}"]
+      (Redirect from to) ->
+        ["redir " <> from <> " " <> to <> " 308"]
       (Route configs) ->
         "route { " : concatMap directives configs <> ["}"]
       (ReverseProxy target port proxyOptions) ->
