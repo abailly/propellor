@@ -12,7 +12,7 @@ import Caddy (CGIConfiguration (..), CaddyConfiguration (..), Matcher (..), Reve
 import Cardano (CardanoNetwork (..))
 import qualified Cardano
 import qualified CardanoUp
-import Llama (LlamaConfig (..), LlamaModel (..), llamaService)
+import Llama (LlamaConfig (..), LlamaModel (..), PoolingType (..), llamaService)
 import Propellor
 import Propellor.Base (combineModes, liftIO, removeDirectoryRecursive, withPrivData, (</>))
 import qualified Propellor.Property.Apt as Apt
@@ -81,17 +81,22 @@ mac_mini_1 =
   host "mac-mini.local" $
     props
       & osDarwin ARM64
-      & User.spinUser (User "arnaudbailly")
+      & User.spinUser user
       & macProps
+      & Darwin.running (llamaServer user)
+ where
+  user = User "arnaudbailly"
 
 mac_mini_2 :: Host
 mac_mini_2 =
   host "mac-mini-2.local" $
     props
       & osDarwin ARM64
-      & User.spinUser (User "arnaud")
+      & User.spinUser user
       & macProps
-      & Darwin.running llamaServer
+      & Darwin.running (llamaServer user)
+ where
+  user = User "arnaud"
 
 macProps :: Property Darwin
 macProps =
@@ -100,12 +105,19 @@ macProps =
     <> Brew.installed "htop"
     <> Brew.installed "llama.cpp"
 
-llamaServer =
+llamaServer :: User -> Darwin.Service
+llamaServer user =
   llamaService
+    user
     LlamaConfig
-      { llamaModel = HuggingFaceModel "Andycurrent/gemma-3-4b-it-uncensored-v2-GGUF" "gemma-3-4b-it-uncensored-v2_Q8_0.gguf"
-      , llamaEmbeddings = False
+      { llamaModel = HuggingFaceModel "gpustack/bge-m3-GGUF:Q8_0" Nothing
+      , llamaEmbeddings = True
       , llamaPort = 9900
+      , llamaHost = "0.0.0.0" -- FIXME: should be WG interface address
+      , llamaPooling = Cls
+      , llamaContextSize = 4096
+      , llamaMaxBatchSize = 4096
+      , llamaMaxLayersInVRAM = 99
       }
 
 clermont :: Host
