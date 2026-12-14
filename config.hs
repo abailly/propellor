@@ -814,6 +814,7 @@ cardano =
     [ Radicle.RID "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq"
     , Radicle.RID "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw"
     , Radicle.RID "rad:z2WXmoGCTkZ4UauYjFJjcTfJQuEvE"
+    , Radicle.RID "rad:z4G3FVTQJChcbGMAUQkSeR5yyuzor"
     ]
 
 hasLfiCron :: FilePath -> User -> Property OS
