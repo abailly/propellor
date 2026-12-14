@@ -35,6 +35,8 @@ import Propellor (
   assume,
   check,
   cmdProperty,
+  combineProperties,
+  describe,
   ensureProperty,
   hostContext,
   onChange,
@@ -217,11 +219,15 @@ clientConfiguration address server (Endpoint host port) privateKey =
 -- of the configuration, used with @wg-quick@ and @wg show wg0@.
 darwinClientInstalled :: String -> WgPeer -> Endpoint -> Property (HasInfo + OSDarwin)
 darwinClientInstalled address server serverEndpoint =
-  propertyList "Wireguard client installed (macOS)" $
+  -- combineProperties stops at the first failure: there is no point in
+  -- configuring and starting anything if wireguard-tools could not be
+  -- installed (a daemon started without wg-quick fails and is not retried)
+  combineProperties "Wireguard client installed (macOS)" $
     props
       & Brew.installed "wireguard-tools"
       & configured
       & launchdInstalled
+      & interfaceUp
  where
   configured :: Property (HasInfo + OSDarwin)
   configured =
@@ -265,6 +271,23 @@ darwinClientInstalled address server serverEndpoint =
     (readProcess "launchctl" ["print", "system/" <> launchdLabel] >> pure True)
       `catchIO` const (pure False)
 
+  -- A loaded daemon is not enough: the one-shot job may have failed (eg.
+  -- wg-quick was missing when it ran at load time), so check the interface
+  -- itself and re-run the job if it is down.
+  interfaceUp :: Property OSDarwin
+  interfaceUp =
+    check (not <$> isInterfaceUp) startJob
+      `describe` ("wireguard interface " <> ifName <> " up")
+
+  isInterfaceUp =
+    boolSystem "sudo" [Param "-n", Param wg, Param "show", Param ifName]
+
+  startJob :: Property OSDarwin
+  startJob =
+    tightenTargets $
+      cmdProperty "sudo" ["launchctl", "kickstart", "-k", "system/" <> launchdLabel]
+        `assume` MadeChange
+
   loadPlist :: Property OSDarwin
   loadPlist =
     tightenTargets $
@@ -274,6 +297,7 @@ darwinClientInstalled address server serverEndpoint =
   launchdLabel = "net.hydra.wireguard." <> ifName
   plistPath = "/Library/LaunchDaemons" </> launchdLabel <> ".plist"
   wgQuick = "/opt/homebrew/bin/wg-quick"
+  wg = "/opt/homebrew/bin/wg"
 
   -- Not using 'Propellor.Property.Darwin.running' because it forces
   -- KeepAlive, whereas `wg-quick up` exits once the interface is up.
