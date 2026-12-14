@@ -3,4 +3,4 @@ ignore-project: False
 source-repository-package
   type: git
   location: https://seed.hydra.bzh/z3RocmVufT6ZBUxLSCG6CPzvzP3qX.git
-  tag: 7eacf48d1e63b834079ccdd0d37f95bada34e908
+  tag: 675a209d93084f19c896ba4182ace67647f3dd41

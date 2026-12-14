@@ -7,9 +7,10 @@
 
 module Radicle where
 
-import Base (OS, OSNoInfo)
+import Base (OS)
 import Caddy (CaddyConfiguration (..), caddyServiceConfiguredFor, caddySiteConfigured)
 import qualified Data.List as List
+import Data.String (IsString)
 import Propellor
 import Propellor.Base (
   asks,
@@ -24,7 +25,6 @@ import Propellor.Base (
   (<.>),
   (</>),
  )
-import qualified Propellor.Property.Apt as Apt
 import qualified Propellor.Property.File as File
 import qualified Propellor.Property.Systemd as Systemd
 import qualified Propellor.Property.User as User
@@ -35,22 +35,22 @@ radiclePackage :: Package
 radiclePackage =
   Package "radicle" radicleKey radicleUrl radicleSigUrl radicleSHA256Url radicleVersion
  where
-  radicleVersion = "1.5.0"
+  radicleVersion = "1.9.1"
   radicleKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL460KIEccS4881p7PPpiiQBsxF+H5tgC6De6crw9rbU"
   radicleUrl =
-    "https://files.radicle.xyz/releases/"
+    "https://files.radicle.dev/releases/"
       <> radicleVersion
       <> "/radicle-"
       <> radicleVersion
       <> "-x86_64-unknown-linux-musl.tar.xz"
   radicleSigUrl =
-    "https://files.radicle.xyz/releases/"
+    "https://files.radicle.dev/releases/"
       <> radicleVersion
       <> "/radicle-"
       <> radicleVersion
       <> "-x86_64-unknown-linux-musl.tar.xz.sig"
   radicleSHA256Url =
-    "https://files.radicle.xyz/releases/"
+    "https://files.radicle.dev/releases/"
       <> radicleVersion
       <> "/radicle-"
       <> radicleVersion
@@ -60,33 +60,36 @@ radicleHttpPackage :: Package
 radicleHttpPackage =
   Package "radicle-http" radicleHttpKey radicleHttpUrl radicleHttpSigUrl radicleHttpSHA256Url radicleHttpVersion
  where
-  radicleHttpVersion = "0.20.0"
+  radicleHttpVersion = "0.31.0"
   radicleHttpKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKU7IHRsae2q1/qd8NaWxfGhPEFGHwK1dcxvSjNdttjb"
   radicleHttpUrl =
-    "https://files.radicle.xyz/releases/radicle-httpd/"
+    "https://files.radicle.dev/releases/radicle-httpd/"
       <> radicleHttpVersion
       <> "/radicle-httpd-"
       <> radicleHttpVersion
       <> "-x86_64-unknown-linux-musl.tar.xz"
   radicleHttpSigUrl =
-    "https://files.radicle.xyz/releases/radicle-httpd/"
+    "https://files.radicle.dev/releases/radicle-httpd/"
       <> radicleHttpVersion
       <> "/radicle-httpd-"
       <> radicleHttpVersion
       <> "-x86_64-unknown-linux-musl.tar.xz.sig"
   radicleHttpSHA256Url =
-    "https://files.radicle.xyz/releases/radicle-httpd/"
+    "https://files.radicle.dev/releases/radicle-httpd/"
       <> radicleHttpVersion
       <> "/radicle-httpd-"
       <> radicleHttpVersion
       <> "-x86_64-unknown-linux-musl.tar.xz.sha256"
 
 newtype NID = NID {unnid :: String}
-  deriving newtype (Eq, Show, Read)
+  deriving newtype (Eq, Show, Read, IsString)
 
--- From https://app.radicle.xyz/nodes/radicle.liw.fi/rad%3AzwTxygwuz5LDGBq255RA2CbNGrz8/tree/doc/userguide.md
-radicleCIInstalled :: User -> String -> [NID] -> RevertableProperty OS OS
-radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!> teardownRadicleCI
+newtype RID = RID {unrid :: String}
+  deriving newtype (Eq, Show, Read, IsString)
+
+-- From https://app.radicle.dev/nodes/radicle.liw.fi/rad%3AzwTxygwuz5LDGBq255RA2CbNGrz8/tree/doc/userguide.md
+radicleCIInstalled :: User -> String -> [NID] -> [RID] -> RevertableProperty OS OS
+radicleCIInstalled user@(User userName) hostname authorizedNodes authorizedRepos = setupRadicleCI <!> teardownRadicleCI
  where
   group = Group userName
 
@@ -121,8 +124,8 @@ radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!
             )
               `requires` File.ownerGroup (cacheDir dir) user group
               `requires` File.dirExists (cacheDir dir)
-              `requires` File.ownerGroup (cacheDir dir) user group
-              `requires` File.dirExists (cacheDir dir)
+              `requires` File.ownerGroup (configDir dir) user group
+              `requires` File.dirExists (configDir dir)
               `requires` File.ownerGroup stateDir user group
               `requires` File.mode stateDir (combineModes [ownerModes, groupModes, otherReadMode, otherExecuteMode])
               `requires` File.dirExists stateDir
@@ -137,10 +140,10 @@ radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!
 
   nativeConfigFilePath dir = configDir dir </> "native-ci.yaml"
 
-  stateDir = "/var/www" </> host </> "public_html/state"
+  stateDir = "/var/www" </> hostname </> "public_html/state"
 
   nativeConfigFile dir =
-    [ "base_url: https://" <> host </> "state"
+    [ "base_url: https://" <> hostname </> "state"
     , "state: " <> stateDir
     , "log: " <> cacheDir dir </> "native-ci.log"
     ]
@@ -162,6 +165,8 @@ radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!
     , "      - !Or"
     ]
       <> map (\nid -> "        - !Node " <> show nid) authorizedNodes
+      <> ["      - !Or"]
+      <> map (\rid -> "        - !Repository " <> show rid) authorizedRepos
       <> [ "      - !HasFile \".radicle/native.yaml\""
          , "      - !Or"
          , "        - !BranchUpdated"
@@ -179,8 +184,8 @@ radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!
     , "[Service]"
     , "User=" <> userName
     , "Group=" <> userName
-    , "Environment=RAD_PASSPHRASE=" <> radiclePwd
-    , "ExecStart= /opt/rust/bin/cib --config " <> configFilePath dir <> " process-events"
+    , "Environment=RAD_PASSPHRASE=\"" <> radiclePwd <> "\""
+    , "ExecStart= " <> binDir dir </> "cib" <> " --config " <> configFilePath dir <> " process-events"
     , "KillMode=process"
     , "Restart=always"
     , "RestartSec=3"
@@ -189,12 +194,10 @@ radicleCIInstalled user@(User userName) host authorizedNodes = setupRadicleCI <!
     , "WantedBy=multi-user.target"
     ]
 
-radicleSeedInstalled :: RevertableProperty OS OS
-radicleSeedInstalled =
+radicleSeedInstalled :: String -> RevertableProperty OS OS
+radicleSeedInstalled userName =
   setupRadicleSeed <!> teardownRadicleSeed
  where
-  userName = "seed"
-
   home = "/home" </> userName
   group = Group userName
   user = User userName
@@ -242,17 +245,42 @@ radicleSeedInstalled =
           & User.nuked user User.YesReallyDeleteHome
 
   seeds =
-    [ SeedFollowed "rad:z3DHQu16u3Do8Da4WMytx36qdanz5" "z6MkgrwQNecpatYWTPnzvZfWt6jpxZq1zK7zuz8QmndpMrGJ"
+    [ SeedFollowed "rad:z3DHQu16u3Do8Da4WMytx36qdanz5" ["z6MkgrwQNecpatYWTPnzvZfWt6jpxZq1zK7zuz8QmndpMrGJ"]
+    , SeedAll "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5" []
+    , SeedAll "rad:z28SSH7hyCTu387guFhtPXYxcwtUs" []
+    , SeedAll "rad:z2o8qEBu3CSM4bkNeZYnHe1E95Rkk" []
+    , SeedAll "rad:z3dJN5wKp9HLZzKgCvygHwWaJUjtF" []
+    , SeedAll "rad:z3PQYrvBT8B2zP3XdGoXdUd2Enftc" []
+    , SeedAll "rad:z3DHQu16u3Do8Da4WMytx36qdanz5" []
+    , SeedAll "rad:zkw8cuTp2YRsk1U68HJ9sigHYsTu" []
+    , SeedAll "rad:z3wx8j3x5bcvAYDJB62zKGM5Y69mM" []
+    , SeedAll "rad:zpZ4szHxvnyVyDiy2acfcVEzxza9" []
+    , SeedAll "rad:z2a7Te5b28CX5YyPQ7ihrdG2EEUsC" []
+    , SeedAll "rad:zb49c8nFwypXku4HnjE2qboXJS9J" []
+    , SeedAll "rad:z3y2dFTGkMKCgNqYnQt1V9FYrd7eX" []
+    , SeedAll "rad:z4QBQYzMP9DtUJmejVyDHkCyTVj8G" []
+    , SeedAll "rad:z3RocmVufT6ZBUxLSCG6CPzvzP3qX" []
+    , SeedAll "rad:z2FyzwG7nnZnZm6cnRuDdkUTGBvd5" []
+    , SeedAll "rad:z4G3FVTQJChcbGMAUQkSeR5yyuzor" []
+    , SeedAll "rad:z2o7yJKSodNLjtqDfna8LPDhx4Shg" []
+    , SeedAll "rad:z2TVj3gRjRcaVGu3Rxf6viRDwzvQn" []
+    , SeedAll "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq" ["z6MkhgPg6WShnhJcmfwox4G5yL3EvJ2zW8L31SZLD95yUi11"]
+    , SeedAll "rad:z3mEwM9vyHQn67j3sYdg7hgHXDJ3X" []
+    , SeedAll "rad:z3RkvuMJdX4uY1Sk2AegLZXHwhDgD" []
+    , SeedAll "rad:z3HkJisy8bCtTZqhWLD6zTtxUkYVW" []
+    , SeedAll "rad:z26Q59PxzzVuQE3CihddLq1PZJQqU" []
+    , SeedAll "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw" []
+    , SeedAll "rad:z2WXmoGCTkZ4UauYjFJjcTfJQuEvE" []
     ]
 
 data Seed
   = SeedAll
       { repo :: String
-      , nid :: String
+      , from :: [String]
       }
   | SeedFollowed
       { repo :: String
-      , nid :: String
+      , from :: [String]
       }
 
 seeding :: User -> FilePath -> [Seed] -> Property OS
@@ -266,8 +294,8 @@ seeding user radicleDir seeds =
   seeded pwd seed =
     userScriptPropertyPty
       user
-      [ "export RAD_PASSPHRASE=" <> pwd
-      , radicleDir </> "bin" </> "rad seed " <> repo seed <> " --from " <> nid seed <> " --scope " <> scope seed
+      [ "export RAD_PASSPHRASE=\"" <> pwd <> "\""
+      , radicleDir </> "bin" </> "rad seed " <> repo seed <> " --no-fetch --scope " <> scope seed <> concatMap (" --from " <>) (from seed)
       ]
       `assume` NoChange
 
@@ -277,11 +305,10 @@ seeding user radicleDir seeds =
 
 serviceConfigured :: User -> Property OS
 serviceConfigured user@(User userName) =
-  tightenTargets $
-    propertyList "Radicle node configured" $
-      props
-        & configFileForNode user configFile
-        & serviceFileForNode
+  propertyList "Radicle node configured" $
+    props
+      & configFileForNode user configFile
+      & serviceFileForNode
  where
   serviceFileForNode :: Property OS
   serviceFileForNode =
@@ -321,8 +348,8 @@ serviceConfigured user@(User userName) =
     , "[Service]"
     , "User=" <> userName
     , "Group=" <> userName
-    , "ExecStart=/usr/local/bin/radicle-node --listen 0.0.0.0:8776 --force"
-    , "Environment=RAD_HOME=/home/" <> userName </> ".radicle RUST_BACKTRACE=1 RUST_LOG=info RAD_PASSPHRASE=" <> radiclePwd
+    , "ExecStart=/usr/local/bin/radicle-node --listen 0.0.0.0:8776 --force --log-logger systemd --log-level debug"
+    , "Environment=RAD_HOME=/home/" <> userName </> ".radicle RUST_BACKTRACE=1 RUST_LOG=info RAD_PASSPHRASE=\"" <> radiclePwd <> "\""
     , "KillMode=process"
     , "Restart=always"
     , "RestartSec=3"
@@ -340,7 +367,7 @@ httpServiceConfigured user@(User userName) =
         & Systemd.enabled "radicle-http"
         & Systemd.restarted "radicle-http"
         & caddyServiceConfiguredFor user
-        & caddySiteConfigured "seed.hydra.bzh" (ReverseProxy "127.0.0.1" 8080) Nothing
+        & caddySiteConfigured "seed.hydra.bzh" (ReverseProxy "127.0.0.1" 8080 []) Nothing
  where
   httpService =
     [ "[Unit]"
@@ -410,7 +437,7 @@ radicleInstalledFor user@(User userName) =
             w
             ( userScriptPropertyPty
                 user
-                [ "export RAD_PASSPHRASE=" <> privDataPwd
+                [ "export RAD_PASSPHRASE=\"" <> privDataPwd <> "\""
                 , radicleDir </> "bin" </> "rad node stop"
                 ]
                 `assume` NoChange
@@ -425,10 +452,11 @@ radicleInstalledFor user@(User userName) =
 
   configFile host =
     [ "{"
-    , "  \"publicExplorer\": \"https://app.radicle.xyz/nodes/$host/$rid$path\","
+    , "  \"publicExplorer\": \"https://app.radicle.dev/nodes/$host/$rid$path\","
     , "  \"preferredSeeds\": ["
-    , "    \"z6MkrLMMsiPWUcNPHcRajuMi9mDfYckSoJyPwwnknocNYPm7@iris.radicle.xyz:8776\","
-    , "    \"z6Mkmqogy2qEM2ummccUthFEaaHvyYmYBYh3dbe9W4ebScxo@rosa.radicle.xyz:8776\","
+    , "    \"z6MkrLMMsiPWUcNPHcRajuMi9mDfYckSoJyPwwnknocNYPm7@iris.radicle.network:8776\","
+    , "    \"z6Mkmqogy2qEM2ummccUthFEaaHvyYmYBYh3dbe9W4ebScxo@rosa.radicle.network:8776\","
+    , "    \"z6MkuyPDChcwCruKGd2tw54FZo2HemY135JvTLzbVTvoWKJR@index.radicle.garden:8776\","
     , "    \"z6MkfiRENtzUJiU1kxLhxWMWFCiGGxGi6jEbj33Pq9zBVQkK@cardano.hydra.bzh:8776\""
     , "  ],"
     , "  \"web\": {"
@@ -544,7 +572,7 @@ nodeRunning user radExe =
           w
           ( userScriptPropertyPty
               user
-              [ "export RAD_PASSPHRASE=" <> privDataPwd
+              [ "export RAD_PASSPHRASE=\"" <> privDataPwd <> "\""
               , radExe <> " node start --path " <> radicleNodePath
               ]
               `assume` NoChange
@@ -569,8 +597,8 @@ radAuth exePath user nodeName privDataSeed privDataPwd =
   check (not <$> keysExist) $
     userScriptPropertyPty
       user
-      [ "export RAD_KEYGEN_SEED=" <> privDataSeed
-      , "export RAD_PASSPHRASE=" <> privDataPwd
+      [ "export RAD_KEYGEN_SEED=\"" <> privDataSeed <> "\""
+      , "export RAD_PASSPHRASE=\"" <> privDataPwd <> "\""
       , exePath </> "bin" </> "rad auth --alias " <> nodeName
       ]
  where
@@ -608,3 +636,10 @@ userScriptPropertyPty (User user) script =
     ["-P", "--login", "--shell", "/bin/sh", "-c", shellcmd, user]
  where
   shellcmd = List.intercalate " ; " ("set -e" : "cd" : script)
+
+trustedNodes :: [NID]
+trustedNodes =
+  [ NID "z6MkhgPg6WShnhJcmfwox4G5yL3EvJ2zW8L31SZLD95yUi11"
+  , NID "z6MkgrwQNecpatYWTPnzvZfWt6jpxZq1zK7zuz8QmndpMrGJ"
+  , NID "z6MknbWpMGohJJxXzJSYP178o573QHgPLsNwvCc5UqGrJFcM"
+  ]

@@ -1,16 +1,18 @@
 -- This is the main configuration file for Propellor, and is used to build
 -- the propellor program.    https://propellor.branchable.com/
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 module Main (main) where
 
 import qualified Amaru
+import Anubis (anubisConfigured, anubisPort)
 import Base (OS)
-import Caddy (CaddyConfiguration (..), caddyServiceConfiguredFor, caddySiteConfigured)
+import Caddy (CGIConfiguration (..), CaddyConfiguration (..), Matcher (..), ReverseProxyOption (..), Transport (..), caddyServiceConfiguredFor, caddySiteConfigured)
 import Cardano (CardanoNetwork (..))
 import qualified Cardano
 import qualified CardanoUp
-import Llama (LlamaConfig (..), LlamaModel (..), llamaService)
+import Llama (LlamaConfig (..), LlamaModel (..), PoolingType (..), llamaService)
 import Propellor
 import Propellor.Base (combineModes, liftIO, removeDirectoryRecursive, withPrivData, (</>))
 import qualified Propellor.Property.Apt as Apt
@@ -18,6 +20,7 @@ import qualified Propellor.Property.Brew as Brew
 import qualified Propellor.Property.Cron as Cron
 import qualified Propellor.Property.Darwin as Darwin
 import qualified Propellor.Property.Docker as Docker
+import Propellor.Property.File (FileWriteMode (..))
 import qualified Propellor.Property.File as File
 import Propellor.Property.Firewall (Chain (..), ConnectionState (..), Proto (..), Rules (..), Table (..), Target (..), rule)
 import qualified Propellor.Property.Firewall as Firewall
@@ -59,7 +62,6 @@ basePackages =
   , "python3-pip"
   , "dstat"
   , "btop"
-  , "tcpdump"
   , "dmidecode"
   , "hwinfo"
   , "sqlite3"
@@ -70,23 +72,59 @@ basePackages =
   , "libtool"
   ]
 
+removedPackages :: [String]
+removedPackages = ["tcpdump"]
+
+-- * Wireguard VPN (hub-and-spoke through cardano.hydra.bzh)
+
+--
+-- Public keys are obtained from each host's private key (stored as
+-- @PrivFile "wireguard-key"@) with:
+--
+-- > propellor --dump <host> 'PrivFile "wireguard-key"' | wg pubkey
+--
+-- Clients with an invalid (eg. empty) key are skipped by the hub.
+
+wgHub :: Wireguard.WgPeer
+wgHub = Wireguard.WgPeer "cardano.hydra.bzh" "2QT3xr2E3+3S81sbjKK6FeUKzZ7jmACsdLFxsDgpFQs=" "10.10.0.1"
+
+wgHubEndpoint :: Wireguard.Endpoint
+wgHubEndpoint = Wireguard.Endpoint "95.217.84.233" 51820
+
+wgClermont, wgMacMini1, wgMacMini2 :: Wireguard.WgPeer
+wgClermont = Wireguard.WgPeer "clermont" "z6iOVvevcGvxoAy0c/3nePF+shhlPk0kLEYs8FpVbzo=" "10.10.0.3"
+wgMacMini1 = Wireguard.WgPeer "mac-mini.local" "flYqACOXcjWYw2he0Tqh4J8o2P8CT17wpSwmjQxBgmU=" "10.10.0.4"
+wgMacMini2 = Wireguard.WgPeer "mac-mini-2.local" "6uyW6LP8mpucffapVtencVm3pDx/M5Rr1z2knVymr3c=" "10.10.0.5"
+
+wgClients :: [Wireguard.WgPeer]
+wgClients = [wgClermont, wgMacMini1, wgMacMini2]
+
 -- An example host.
 mac_mini_1 :: Host
 mac_mini_1 =
   host "mac-mini.local" $
     props
       & osDarwin ARM64
-      & User.spinUser (User "arnaudbailly")
+      & User.spinUser user
+      & Brew.upgrade
       & macProps
+      & Darwin.running (llamaServer user wgMacMini1)
+      & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini1) wgHub wgHubEndpoint
+ where
+  user = User "arnaudbailly"
 
 mac_mini_2 :: Host
 mac_mini_2 =
   host "mac-mini-2.local" $
     props
       & osDarwin ARM64
-      & User.spinUser (User "arnaud")
+      & User.spinUser user
+      & Brew.update
       & macProps
-      & Darwin.running llamaServer
+      & Darwin.running (llamaServer user wgMacMini2) -- FIXME: why have 2 servers doing the same thing? Would beed some load balancing at the boundary
+      & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
+ where
+  user = User "arnaud"
 
 macProps :: Property Darwin
 macProps =
@@ -95,17 +133,24 @@ macProps =
     <> Brew.installed "htop"
     <> Brew.installed "llama.cpp"
 
-llamaServer =
+llamaServer :: User -> Wireguard.WgPeer -> Darwin.Service
+llamaServer user peer =
   llamaService
+    user
     LlamaConfig
-      { llamaModel = HuggingFaceModel "Andycurrent/gemma-3-4b-it-uncensored-v2-GGUF" "gemma-3-4b-it-uncensored-v2_Q8_0.gguf"
-      , llamaEmbeddings = False
+      { llamaModel = HuggingFaceModel "gpustack/bge-m3-GGUF:Q8_0" Nothing
+      , llamaEmbeddings = True
       , llamaPort = 9900
+      , llamaHost = Wireguard.peerAddress peer
+      , llamaPooling = Cls
+      , llamaContextSize = 4096
+      , llamaMaxBatchSize = 4096
+      , llamaMaxLayersInVRAM = 99
       }
 
 clermont :: Host
 clermont =
-  host "clermont" $ do
+  host "clermont" $
     props
       & osDebian Unstable X86_64
       & alias "www.punkachien.net"
@@ -130,6 +175,7 @@ clermont =
                , "ncdu"
                ]
         )
+      & Apt.removed removedPackages
       & Apt.autoRemove
       & installNix
       & File.hasContent "/etc/nix/nix.conf" nixConf
@@ -138,8 +184,8 @@ clermont =
       & Ssh.installed
       & Systemd.persistentJournal
       & setupUser user
-      & Cardano.setup user "10.5.3" Preview
-      & CardanoUp.install
+      ! Cardano.setup user "11.0.1" Preview
+      ! CardanoUp.install
       & File.dirExists "/var/www"
       & File.ownerGroup "/var/www" user userGrp
       & cgitInstalled
@@ -147,16 +193,16 @@ clermont =
       -- TODO: configure cgit with caddy : https://www.nite07.com/en/posts/cgit/
       & senseiServerInstalled
       & lambdaServerInstalled
+      & radsimServerInstalled
       & caddyServiceConfiguredFor user
       & caddySiteConfigured senseiPankzsoftNet senseiCaddyConfiguration Nothing
       & caddySiteConfigured lambdaPankzsoftNet lambdaCaddyConfiguration Nothing
+      & caddySiteConfigured ecomodelPankzsoftNet ecomodelCaddyConfiguration Nothing
+      & caddySiteConfigured radPankzsoftNet radCaddyConfiguration (Just "app.htpasswd")
       & caddySiteConfigured punkachienNet punkachienCaddyConfiguration Nothing
       & caddySiteConfigured ciPunkachienNet ciCaddyConfiguration (Just "ci.htpasswd")
-      -- ! httpsWebSite pacificWarNet pacificWarConfig "contact@pankzsoft.net"
-      -- -- `requires` File.ownerGroup (htpasswdPath ciPunkachienNet) wwwDataUser wwwDataGrp
-      -- -- `requires` passwordProtected ciPunkachienNet "ci.htpasswd"
-      -- ! Nginx.siteEnabled "deposit.punkachien.net" []
-      -- ! Nginx.siteEnabled "git.punkachien.net" []
+      & caddySiteConfigured pacificWarPankzsoftNet pacificWarCaddyConfiguration Nothing
+      & caddySiteConfigured cgitPunkachienNet cgitCaddyConfiguration Nothing
       & Apt.removed ["nginx"]
       & rustInstalled user
       & haskellInstalled
@@ -164,11 +210,9 @@ clermont =
       & Docker.installed
       & Cron.runPropellor (Cron.Times "30 * * * *")
       & Radicle.radicleInstalledFor user
-      & Radicle.radicleCIInstalled user ciPunkachienNet myNodes
-      & Wireguard.clientInstalled
-        (Wireguard.WgPublicKey "G+8Gq0jVZ6h9qJ188ycHY5X61FhJ7jMEC7ptdp7dwV0=")
-        (Wireguard.Endpoint "95.217.84.233" 51820)
-      & Amaru.amaruInstalled user Preview
+        `onChange` Radicle.seeding user "/home/curry/.radicle" (map ((`Radicle.SeedAll` []) . Radicle.unrid) ciRepos)
+      & Radicle.radicleCIInstalled user ciPunkachienNet Radicle.trustedNodes ciRepos
+      & Wireguard.clientInstalled (Wireguard.peerAddress wgClermont) wgHub wgHubEndpoint
       & firewall
  where
   root = User "root"
@@ -178,50 +222,27 @@ clermont =
   dockerGrp = Group "docker"
   punkachienNet = "www.punkachien.net"
   senseiPankzsoftNet = "sensei.pankzsoft.net"
-  pacificWarNet = "pacific-war.pankzsoft.net"
+  pacificWarPankzsoftNet = "pacific-war.pankzsoft.net"
   lambdaPankzsoftNet = "lambda.pankzsoft.net"
+  ecomodelPankzsoftNet = "ecomodel.punkachien.net"
+  radPankzsoftNet = "rad.pankzsoft.net"
   ciPunkachienNet = "ci.punkachien.net"
-  myNodes =
-    [ Radicle.NID "z6MkhgPg6WShnhJcmfwox4G5yL3EvJ2zW8L31SZLD95yUi11"
-    , Radicle.NID "z6MkgrwQNecpatYWTPnzvZfWt6jpxZq1zK7zuz8QmndpMrGJ"
-    , Radicle.NID "z6MknbWpMGohJJxXzJSYP178o573QHgPLsNwvCc5UqGrJFcM"
+  cgitPunkachienNet = "git.punkachien.net"
+  ciRepos =
+    [ "rad:zbGJqNBuvVCFJcX8H862sUn1SuCe"
+    , "rad:z3PQYrvBT8B2zP3XdGoXdUd2Enftc"
+    , "rad:z28SSH7hyCTu387guFhtPXYxcwtUs"
+    , "rad:z3mEwM9vyHQn67j3sYdg7hgHXDJ3X"
+    , "rad:z26Q59PxzzVuQE3CihddLq1PZJQqU"
     ]
 
-  senseiCaddyConfiguration = ReverseProxy "127.0.0.1" 23456
-  lambdaCaddyConfiguration = ReverseProxy "127.0.0.1" 7890
+  senseiCaddyConfiguration = ReverseProxy "127.0.0.1" 23456 []
+  lambdaCaddyConfiguration = ReverseProxy "127.0.0.1" 7890 []
+  ecomodelCaddyConfiguration = ReverseProxy "127.0.0.1" 8989 []
+  radCaddyConfiguration = WithBasicAuth $ ReverseProxy "127.0.0.1" 8901 []
   punkachienCaddyConfiguration = StaticFiles "/var/www/punkachien.net/public_html"
   ciCaddyConfiguration = WithBasicAuth $ StaticFiles (htmlDir ciPunkachienNet)
-
-  pacificWarConfig =
-    [ "server {"
-    , "    listen 80;"
-    , "    listen [::]:80;"
-    , "    "
-    , "    root /var/www/pacific-war.pankzsoft.net/public_html;"
-    , "    index index.html index.htm index.nginx-debian.html;"
-    , "    "
-    , "    server_name pacific-war.pankzsoft.net;"
-    , "    "
-    , "    listen 443 ssl; # managed by Certbot"
-    , ""
-    , "    # RSA certificate"
-    , "    ssl_certificate /etc/letsencrypt/live/pacific-war.pankzsoft.net/fullchain.pem; # managed by Certbot"
-    , "    ssl_certificate_key /etc/letsencrypt/live/pacific-war.pankzsoft.net/privkey.pem; # managed by Certbot"
-    , ""
-    , "    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot"
-    , ""
-    , "    # Redirect non-https traffic to https"
-    , "    if ($scheme != \"https\") {"
-    , "        return 301 https://$host$request_uri;"
-    , "    } # managed by Certbot"
-    , ""
-    , "       location / {"
-    , "           proxy_pass http://127.0.0.1:8000;"
-    , "           proxy_set_header X-Real-IP $remote_addr;"
-    , "           proxy_set_header X-Forwarded-Proto $scheme;"
-    , "       }"
-    , "}"
-    ]
+  pacificWarCaddyConfiguration = ReverseProxy "127.0.0.1" 8888 []
 
   dockerComposeInstalled =
     Apt.installed ["docker-compose-plugin", "docker-buildx-plugin"]
@@ -236,7 +257,7 @@ clermont =
         & User.hasGroup u nixGrp
         & User.hasGroup u dockerGrp
         & User.hasGroup u wwwDataGrp
-        & Git.cloned user "git@github.com:abailly/dotfiles" "/home/curry/dotfiles" Nothing
+        & Git.cloned user "https://github.com/abailly/dotfiles" "/home/curry/dotfiles" Nothing
         & File.hasContent "/home/curry/sensei/hooks/update" senseiUpdateHook
           `requires` stackInstalled
           `requires` Git.bareRepo "sensei" user Git.NotShared
@@ -244,9 +265,11 @@ clermont =
                          `File.mode` combineModes [ownerReadMode, ownerWriteMode, ownerExecuteMode]
                      )
           `onChange` File.ownerGroup "/home/curry/sensei/hooks/update" user userGrp
+        & File.dirExists "/home/curry/.config"
+        & File.ownerGroup "/home/curry/.config" user userGrp
+        & File.dirExists ("/home/curry/.config" </> "sensei")
+        & File.ownerGroup ("/home/curry/.config" </> "sensei") user userGrp
         & File.hasPrivContent "/home/curry/.config/sensei/client.json" anyContext
-          `requires` File.dirExists "/home/curry/.config/sensei/"
-          `requires` File.applyPath "/home/curry/.config" "sensei/client.json" (\f -> File.ownerGroup f u userGrp)
 
   senseiUpdateHook =
     [ "#!/usr/bin/env bash"
@@ -413,42 +436,6 @@ clermont =
     , "}"
     ]
 
-  depositDir = htmlDir depositStaging
-
-  depositStaging = "deposit.pankzsoft.net"
-
-  depositWallet =
-    [ "server {"
-    , "    listen 80;"
-    , "    listen [::]:80;"
-    , "    "
-    , "    root " <> depositDir <> ";"
-    , "    index index.html index.htm index.nginx-debian.html;"
-    , "    "
-    , "    server_name " <> depositStaging <> ";"
-    , "    "
-    , "    listen 443 ssl; # managed by Certbot"
-    , ""
-    , "    auth_basic           \"Restricted Access\";"
-    , "    auth_basic_user_file " <> htpasswdPath depositStaging <> ";"
-    , ""
-    , "    # RSA certificate"
-    , "    ssl_certificate /etc/letsencrypt/live/" <> depositStaging <> "/fullchain.pem; # managed by Certbot"
-    , "    ssl_certificate_key /etc/letsencrypt/live/" <> depositStaging <> "/privkey.pem; # managed by Certbot"
-    , ""
-    , "    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot"
-    , ""
-    , "    # Redirect non-https traffic to https"
-    , "    if ($scheme != \"https\") {"
-    , "        return 301 https://$host$request_uri;"
-    , "    } # managed by Certbot"
-    , ""
-    , "    location / {"
-    , "            try_files $uri $uri/ =404;"
-    , "    }"
-    , "}"
-    ]
-
   cgit =
     [ "server {"
     , "    server_name  git.pankzsoft.net;"
@@ -519,6 +506,7 @@ clermont =
         & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 3001))
         & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 3000))
         & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 9003))
+        & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 8776))
         & dropEverything
 
   lambdaServerInstalled :: Property OS
@@ -562,22 +550,68 @@ clermont =
     , "WantedBy=multi-user.target"
     ]
 
+  radsimServerInstalled :: Property OS
+  radsimServerInstalled =
+    property' "λ service running" $ \w ->
+      do
+        dir <- liftIO $ homedir user
+        ensureProperty
+          w
+          ( propertyList "Radicle simulator service configured" $
+              props
+                & File.hasContent "/etc/systemd/system/radsim.service" (radsimService dir)
+                & File.dirExists "/home/curry/.config/radsim/"
+                & File.ownerGroup "/home/curry/.config/radsim" user userGrp
+                & Systemd.enabled "radsim"
+                & Systemd.restarted "radsim"
+          )
+
+  radsimService dir =
+    [ "[Unit]"
+    , "Description=Radicle Simulator Server"
+    , "After=multi-user.target"
+    , ""
+    , "[Service]"
+    , "Type=simple"
+    , "ExecStart=" <> dir </> ".local" </> "bin" </> "radicle-sim"
+    , "KillSignal = SIGINT"
+    , "RestartKillSignal = SIGINT"
+    , "StandardOutput=journal"
+    , "StandardError=journal"
+    , "SyslogIdentifier=radsim"
+    , ""
+    , "LimitNOFILE=32768"
+    , ""
+    , "Restart=on-failure"
+    , "RestartSec=15s"
+    , "StartLimitIntervalSec=0"
+    , "WorkingDirectory=" <> dir </> ".config" </> "radsim"
+    , "User=curry"
+    , "Group=curry"
+    , ""
+    , "[Install]"
+    , "WantedBy=multi-user.target"
+    ]
+
   senseiServerInstalled :: Property OS
   senseiServerInstalled =
     withPrivData (PrivFile "sensei-server-jwk") hostContext $ \getPrivDataPwd ->
-      property' "sensei service running" $ \w -> do
-        getPrivDataPwd $ \(PrivData serverKey) -> do
-          dir <- liftIO $ homedir user
-          ensureProperty
-            w
-            ( propertyList "service configured" $
-                props
-                  & File.hasContent (dir </> ".config" </> "sensei" </> "sensei.jwk") [serverKey]
-                  & File.hasContent (dir </> ".sensei.environment") (senseiEnv dir serverKey)
-                  & File.hasContent "/etc/systemd/system/sensei.service" (senseiService dir)
-                  & Systemd.enabled "sensei"
-                  & Systemd.restarted "sensei"
-            )
+      property' "sensei service running" $ \w -> getPrivDataPwd $ \(PrivData serverKey) -> do
+        dir <- liftIO $ homedir user
+        ensureProperty
+          w
+          ( propertyList "service configured" $
+              props
+                & File.dirExists (dir </> ".config")
+                & File.ownerGroup (dir </> ".config") user userGrp
+                & File.dirExists (dir </> ".config" </> "sensei")
+                & File.ownerGroup (dir </> ".config" </> "sensei") user userGrp
+                & File.hasContent (dir </> ".config" </> "sensei" </> "sensei.jwk") [serverKey]
+                & File.hasContent (dir </> ".sensei.environment") (senseiEnv dir serverKey)
+                & File.hasContent "/etc/systemd/system/sensei.service" (senseiService dir)
+                & Systemd.enabled "sensei"
+                & Systemd.restarted "sensei"
+          )
 
   senseiEnv dir serverKey =
     [ "SENSEI_SERVER_CONFIG_DIR=" <> dir </> ".config" </> "sensei"
@@ -617,6 +651,27 @@ clermont =
     , "WantedBy=multi-user.target"
     ]
 
+cgitCaddyConfiguration :: CaddyConfiguration
+cgitCaddyConfiguration =
+  WithBasicAuth $
+    Directives
+      [ NamedMatcher "statics" ["/cgit.css", "/cgit.js", "/cgit.png", "/favicon.ico"]
+      , Handle (Name "statics") [StaticFiles "/usr/share/cgit"]
+      , Handle
+          "*"
+          [ ReverseProxy
+              "localhost"
+              8999
+              [ Transport
+                  ( FastCGI
+                      [ ("DOCUMENT_ROOT", "/usr/lib/cgit")
+                      , ("SCRIPT_FILENAME", "/usr/lib/cgit/cgit.cgi")
+                      ]
+                  )
+              ]
+          ]
+      ]
+
 dirExists :: FilePath -> RevertableProperty UnixLike UnixLike
 dirExists directory = ensureDirExists <!> ensureDirDoesNotExist
  where
@@ -653,8 +708,21 @@ cgitInstalled =
                             , "virtual-root=/"
                             ]
           `describe` "cgit configured"
-        & Systemd.started "fcgiwrap"
+        & Systemd.started "cgit"
+          `requires` File.hasContent "/etc/systemd/system/cgit.service" cgitService
  where
+  cgitService =
+    [ "[Unit]"
+    , "Description=CGI web interface to the Git SCM"
+    , "After=network.target"
+    , ""
+    , "[Service]"
+    , "Type=exec"
+    , "ExecStart=fcgiwrap -f -p \"/usr/lib/cgit/cgit.cgi\" -s tcp:127.0.0.1:8999"
+    , ""
+    , "[Install]"
+    , "WantedBy=multi-user.target"
+    ]
   gitRepositories =
     flip describe "Git repositories present"
       . mconcat
@@ -678,8 +746,10 @@ cardano =
       & osDebian Unstable X86_64
       & Apt.stdSourcesList
       & Apt.unattendedUpgrades
+      & Apt.update `onChange` Apt.safeUpgrade
       & Apt.installed ["etckeeper"]
-      & Apt.installed ["ssh", "jq", "tmux", "dstat"]
+      & Apt.installed ["ssh", "jq", "tmux", "dstat", "podman", "uidmap", "slirp4netns", "passt"]
+      & Apt.autoRemove
       & Ssh.installed
       & Tor.installed
       & Tor.hiddenServiceAvailable "ssh" (Port 22)
@@ -690,16 +760,114 @@ cardano =
       & Cron.runPropellor (Cron.Times "30 * * * *")
       & Systemd.persistentJournal
       & firewall
-      & Cardano.setup user "10.5.1" Mainnet
+      & Cardano.setup user "11.0.1" Mainnet
         `requires` commonUserSetup user
-      & Systemd.stopped "hydra-node"
       & Sudo.enabledFor user
-      & Apt.removed ["nginx"]
-      & Radicle.radicleSeedInstalled
-      & Wireguard.serverInstalled
+      & Radicle.radicleSeedInstalled "curry"
+      & Radicle.radicleCIInstalled user ciHydraBzh Radicle.trustedNodes reposCI
+        `requires` caddySiteConfigured ciHydraBzh ciCaddyConfiguration (Just "ci.htpasswd")
+        `requires` File.ownerGroup "/var/www/ci.hydra.bzh/public_html" seedUser seedGrp
+        `requires` File.ownerGroup "/var/www/ci.hydra.bzh" seedUser seedGrp
+        `requires` dirExists "/var/www/ci.hydra.bzh/public_html"
+        `requires` dirExists "/var/www/ci.hydra.bzh"
+      & Wireguard.serverInstalled wgHub wgClients
+      & caddyServiceConfiguredFor user
+      & caddySiteConfigured lambdaNantesFr lambdaNantesConfiguration Nothing
+      & caddySiteConfigured lambdaNantes lambdaNantesConfiguration Nothing
+        --        `requires` anubisConfigured lambdaNantes (htmlDir lambdaNantes)
+        `requires` makeWebDir lambdaNantes
+      & caddySiteConfigured lambdaFrance lambdaFranceConfiguration Nothing
+        `requires` makeWebDir "lambdafrance.fr"
+      & caddySiteConfigured pankzsoftNet pankzsoftNetConfiguration Nothing
+        `requires` makeWebDir "pankzsoft.net"
+      & hasLfiCron configFile user
+        `requires` hasLfiConfig user userGrp
  where
+  makeWebDir domain =
+    File.ownerGroup ("/var/www/" <> domain <> "/public_html") user userGrp
+      `requires` File.ownerGroup ("/var/www/" <> domain) user userGrp
+      `requires` dirExists ("/var/www/" <> domain <> "/public_html")
+      `requires` dirExists ("/var/www/" <> domain)
+
   user = User "curry"
   userGrp = Group "curry"
+
+  seedUser = User "seed"
+  seedGrp = Group "seed"
+
+  lambdaNantes = "lambdanant.es"
+  lambdaNantesFr = "lambdanantes.fr"
+  ciHydraBzh = "ci.hydra.bzh"
+  lambdaNantesConfiguration = StaticFiles (htmlDir lambdaNantes)
+
+  lambdaFrance = "lambdafrance.fr"
+  lambdaFranceConfiguration = StaticFiles (htmlDir lambdaFrance)
+
+  pankzsoftNet = "pankzsoft.net"
+  pankzsoftNetConfiguration =
+    Directives
+      [ -- pdf-embeddings container, published with `-p 127.0.0.1:8081:8080`
+        -- (8080 is taken by radicle-httpd); /programme is stripped.
+        -- The page uses relative URLs (api/search), which only resolve under
+        -- /programme/ when the trailing slash is present
+        Redirect "/programme" "/programme/"
+      , HandlePath "/programme*" [ReverseProxy "127.0.0.1" pdfEmbeddingsPort []]
+      , StaticFiles (htmlDir pankzsoftNet)
+      ]
+  pdfEmbeddingsPort = 8081
+  configFile = "/home/curry/.config/lfi/lfi.config"
+
+  -- ReverseProxy "127.0.0.1" anubisPort [HeaderUp "X-Real-Ip" "{remote_host}"]
+  ciCaddyConfiguration = WithBasicAuth $ StaticFiles (htmlDir ciHydraBzh)
+
+  reposCI =
+    [ Radicle.RID "rad:z43MuaHvu2aQBXNT2rRZZWwW4nooq"
+    , Radicle.RID "rad:zdkPMhEkSkK7dwQuoLgS1CQ4CAqw"
+    , Radicle.RID "rad:z2WXmoGCTkZ4UauYjFJjcTfJQuEvE"
+    , Radicle.RID "rad:z4G3FVTQJChcbGMAUQkSeR5yyuzor"
+    ]
+
+hasLfiCron :: FilePath -> User -> Property OS
+hasLfiCron configFile user =
+  property' ("Configure calendar extraction for " <> show user) $ \w -> do
+    home <- liftIO $ User.homedir user
+    ensureProperty
+      w
+      ( Cron.job "actions populaires" (Cron.Times "50 * * * *") user home lfiCmd
+          -- The latter is needed to run podman as user as by default it requires
+          -- systemd "account" for the user
+          -- https://oneuptime.com/blog/post/2026-03-18-use-loginctl-enable-linger-rootless-podman/view
+          <> (tightenTargets $ scriptProperty ["loginctl enable-linger " <> show userName] `assume` MadeChange)
+      )
+ where
+  User userName = user
+  lfiCmd =
+    "podman run --rm "
+      <> "-v \""
+      <> configFile
+      <> "\":/etc/lfi.conf:ro "
+      <> "-v /home/curry/.cache/lfi:/data "
+      <> "-v /var/www/pankzsoft.net/public_html:/out "
+      <> "lfi sync"
+
+-- Pulls configuration file from private data
+-- This still requires manual login from the host
+hasLfiConfig :: User -> Group -> Property OS
+hasLfiConfig user group =
+  withPrivData (PrivFile "lfi.config") (Context "cardano.hydra.bzh") $ \getLfiConfig ->
+    property' "configure lfi" $ \w -> do
+      getLfiConfig $ \(PrivData lfiConfig) -> do
+        home <- liftIO $ User.homedir user
+        ensureProperty
+          w
+          ( File.hasContentProtected (home </> ".config" </> "lfi" </> "lfi.config") (lines lfiConfig)
+              `requires` dirExists (home </> ".config" </> "lfi")
+              `requires` dirExists (home </> ".config")
+              `requires` dirExists (home </> ".cache" </> "lfi")
+              `requires` dirExists (home </> ".cache")
+              <> File.applyPath home ".config/lfi/lfi.config" (\f -> File.ownerGroup f user group)
+              <> File.applyPath home ".cache/lfi" (\f -> File.ownerGroup f user group)
+          )
 
 firewall :: Property OS
 firewall =
@@ -716,6 +884,8 @@ firewall =
       & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 5002))
       & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 8776))
       & Firewall.rule INPUT Filter ACCEPT (Proto UDP :- DPort (Port 51820))
+      -- let Wireguard clients reach each other through the hub
+      & Firewall.rule FORWARD Filter ACCEPT (InIFace "wg0" :- OutIFace "wg0")
       & dropEverything
 
 -- | A basic rule to drop every input packet
