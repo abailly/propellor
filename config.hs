@@ -804,7 +804,14 @@ cardano =
   lambdaFranceConfiguration = StaticFiles (htmlDir lambdaFrance)
 
   pankzsoftNet = "pankzsoft.net"
-  pankzsoftNetConfiguration = StaticFiles (htmlDir pankzsoftNet)
+  pankzsoftNetConfiguration =
+    Directives
+      [ -- pdf-embeddings container, published with `-p 127.0.0.1:8081:8080`
+        -- (8080 is taken by radicle-httpd); /programme is stripped
+        HandlePath "/programme*" [ReverseProxy "127.0.0.1" pdfEmbeddingsPort []]
+      , StaticFiles (htmlDir pankzsoftNet)
+      ]
+  pdfEmbeddingsPort = 8081
   configFile = "/home/curry/.config/lfi/lfi.config"
 
   -- ReverseProxy "127.0.0.1" anubisPort [HeaderUp "X-Real-Ip" "{remote_host}"]
