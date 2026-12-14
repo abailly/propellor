@@ -106,7 +106,7 @@ mac_mini_1 =
     props
       & osDarwin ARM64
       & User.spinUser user
-      & Brew.update
+      & Brew.upgrade
       & macProps
       & Darwin.running (llamaServer user)
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini1) wgHub wgHubEndpoint
