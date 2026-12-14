@@ -108,7 +108,7 @@ mac_mini_1 =
       & User.spinUser user
       & Brew.upgrade
       & macProps
-      & Darwin.running (llamaServer user)
+      & Darwin.running (llamaServer user wgMacMini1)
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini1) wgHub wgHubEndpoint
  where
   user = User "arnaudbailly"
@@ -121,7 +121,7 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.update
       & macProps
-      & Darwin.running (llamaServer user)
+      & Darwin.running (llamaServer user wgMacMini2) -- FIXME: why have 2 servers doing the same thing? Would beed some load balancing at the boundary
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
@@ -133,15 +133,15 @@ macProps =
     <> Brew.installed "htop"
     <> Brew.installed "llama.cpp"
 
-llamaServer :: User -> Darwin.Service
-llamaServer user =
+llamaServer :: User -> Wireguard.WgPeer -> Darwin.Service
+llamaServer user peer =
   llamaService
     user
     LlamaConfig
       { llamaModel = HuggingFaceModel "gpustack/bge-m3-GGUF:Q8_0" Nothing
       , llamaEmbeddings = True
       , llamaPort = 9900
-      , llamaHost = "0.0.0.0" -- FIXME: should be WG interface address
+      , llamaHost = Wireguard.peerAddress peer
       , llamaPooling = Cls
       , llamaContextSize = 4096
       , llamaMaxBatchSize = 4096
