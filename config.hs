@@ -75,6 +75,30 @@ basePackages =
 removedPackages :: [String]
 removedPackages = ["tcpdump"]
 
+-- * Wireguard VPN (hub-and-spoke through cardano.hydra.bzh)
+
+--
+-- Public keys are obtained from each host's private key (stored as
+-- @PrivFile "wireguard-key"@) with:
+--
+-- > propellor --dump <host> 'PrivFile "wireguard-key"' | wg pubkey
+--
+-- Clients with an invalid (eg. empty) key are skipped by the hub.
+
+wgHub :: Wireguard.WgPeer
+wgHub = Wireguard.WgPeer "cardano.hydra.bzh" "2QT3xr2E3+3S81sbjKK6FeUKzZ7jmACsdLFxsDgpFQs=" "10.10.0.1"
+
+wgHubEndpoint :: Wireguard.Endpoint
+wgHubEndpoint = Wireguard.Endpoint "95.217.84.233" 51820
+
+wgClermont, wgMacMini1, wgMacMini2 :: Wireguard.WgPeer
+wgClermont = Wireguard.WgPeer "clermont" "z6iOVvevcGvxoAy0c/3nePF+shhlPk0kLEYs8FpVbzo=" "10.10.0.3"
+wgMacMini1 = Wireguard.WgPeer "mac-mini.local" "flYqACOXcjWYw2he0Tqh4J8o2P8CT17wpSwmjQxBgmU=" "10.10.0.4"
+wgMacMini2 = Wireguard.WgPeer "mac-mini-2.local" "6uyW6LP8mpucffapVtencVm3pDx/M5Rr1z2knVymr3c=" "10.10.0.5"
+
+wgClients :: [Wireguard.WgPeer]
+wgClients = [wgClermont, wgMacMini1, wgMacMini2]
+
 -- An example host.
 mac_mini_1 :: Host
 mac_mini_1 =
@@ -84,6 +108,7 @@ mac_mini_1 =
       & User.spinUser user
       & macProps
       & Darwin.running (llamaServer user)
+      & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini1) wgHub wgHubEndpoint
  where
   user = User "arnaudbailly"
 
@@ -95,6 +120,7 @@ mac_mini_2 =
       & User.spinUser user
       & macProps
       & Darwin.running (llamaServer user)
+      & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
 
@@ -184,11 +210,7 @@ clermont =
       & Radicle.radicleInstalledFor user
         `onChange` Radicle.seeding user "/home/curry/.radicle" (map ((`Radicle.SeedAll` []) . Radicle.unrid) ciRepos)
       & Radicle.radicleCIInstalled user ciPunkachienNet Radicle.trustedNodes ciRepos
-      & Wireguard.clientInstalled
-        -- cardano.hydra.bzh's public key
-        -- > wg pubkey <<< <the key...>
-        (Wireguard.WgPublicKey "2QT3xr2E3+3S81sbjKK6FeUKzZ7jmACsdLFxsDgpFQs=")
-        (Wireguard.Endpoint "95.217.84.233" 51820)
+      & Wireguard.clientInstalled (Wireguard.peerAddress wgClermont) wgHub wgHubEndpoint
       & firewall
  where
   root = User "root"
@@ -746,7 +768,7 @@ cardano =
         `requires` File.ownerGroup "/var/www/ci.hydra.bzh" seedUser seedGrp
         `requires` dirExists "/var/www/ci.hydra.bzh/public_html"
         `requires` dirExists "/var/www/ci.hydra.bzh"
-      & Wireguard.serverInstalled
+      & Wireguard.serverInstalled wgHub wgClients
       & caddyServiceConfiguredFor user
       & caddySiteConfigured lambdaNantesFr lambdaNantesConfiguration Nothing
       & caddySiteConfigured lambdaNantes lambdaNantesConfiguration Nothing
@@ -849,6 +871,8 @@ firewall =
       & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 5002))
       & Firewall.rule INPUT Filter ACCEPT (Proto TCP :- DPort (Port 8776))
       & Firewall.rule INPUT Filter ACCEPT (Proto UDP :- DPort (Port 51820))
+      -- let Wireguard clients reach each other through the hub
+      & Firewall.rule FORWARD Filter ACCEPT (InIFace "wg0" :- OutIFace "wg0")
       & dropEverything
 
 -- | A basic rule to drop every input packet
