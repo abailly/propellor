@@ -23,6 +23,7 @@ module Wireguard (
 
 import Base (OS, OSDarwin, OSNoInfo)
 import Control.Monad (unless)
+import Data.Char (isSpace)
 import Data.String (IsString)
 import Data.Word (Word16)
 import Propellor (
@@ -176,7 +177,7 @@ linuxInterfaceConfigured configuration =
   configured =
     withPrivData (PrivFile "wireguard-key") hostContext $ \getPrivData ->
       property' ("wireguard " <> ifName <> " configured") $ \w ->
-        getPrivData $ \(PrivData privateKey) ->
+        getPrivData $ \(PrivData rawKey) -> let privateKey = trim rawKey in
           ensureProperty w $
             (tightenTargets (File.hasContentProtected confFile (configuration privateKey)) :: Property OSNoInfo)
               `onChange` (tightenTargets (Systemd.restarted service) :: Property OSNoInfo)
@@ -226,7 +227,7 @@ darwinClientInstalled address server serverEndpoint =
   configured =
     withPrivData (PrivFile "wireguard-key") hostContext $ \getPrivData ->
       property' ("wireguard " <> ifName <> " configured") $ \w ->
-        getPrivData $ \(PrivData privateKey) -> do
+        getPrivData $ \(PrivData rawKey) -> let privateKey = trim rawKey in do
           let content = unlines (clientConfiguration address server serverEndpoint privateKey)
           current <- liftIO $ sudoReadFile confFile
           if current == Just content
@@ -324,3 +325,8 @@ sudoInstall mode target = \case
   run args = do
     ok <- boolSystem "sudo" (map Param args)
     unless ok $ error ("sudo " <> unwords (map shellEscape args) <> " failed")
+
+-- | Private data files usually end with a newline, which would otherwise end
+-- up in the configuration.
+trim :: String -> String
+trim = reverse . dropWhile isSpace . reverse . dropWhile isSpace
