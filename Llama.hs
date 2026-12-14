@@ -88,15 +88,17 @@ llamaService (User svcUserName) cfg =
     { svcName = llamaServiceName
     , svcUserName
     , svcProgram = llamaServerArgs cfg
-    , svcWorkingDir = "/Users" </> svcUserName
-    , svcStdoutPath = llamaLogDir ++ "/llama-server.log"
-    , svcStderrPath = llamaLogDir ++ "/llama-server.err"
+    , svcWorkingDir = userDir
+    , svcStdoutPath = userDir </> "Library" </> "Logs" </> "llama-server.log"
+    , svcStderrPath = userDir </> "Library" </> "Logs" </> "llama-server.err"
     , svcEnvironment =
         [ ("HOME", "/Users" </> svcUserName)
         , ("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
         ]
     , svcThrottleInterval = 30
     }
+ where
+  userDir = "/Users" </> svcUserName
 
 -- | Ensures llama-server is installed and running as a launchd service.
 --
