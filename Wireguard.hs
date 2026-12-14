@@ -273,19 +273,35 @@ darwinClientInstalled address server serverEndpoint =
 
   -- A loaded daemon is not enough: the one-shot job may have failed (eg.
   -- wg-quick was missing when it ran at load time), so check the interface
-  -- itself and re-run the job if it is down.
+  -- itself and reload the job if it is down.
   interfaceUp :: Property OSDarwin
   interfaceUp =
-    check (not <$> isInterfaceUp) startJob
+    check (not <$> isInterfaceUp) reloadJob
       `describe` ("wireguard interface " <> ifName <> " up")
 
+  -- On macOS the kernel interface is utunN: only wg-quick knows the wg0 name,
+  -- through /var/run/wireguard/wg0.name, so `wg show wg0` never works.
   isInterfaceUp =
-    boolSystem "sudo" [Param "-n", Param wg, Param "show", Param ifName]
+    boolSystem
+      "sudo"
+      [ Param "-n"
+      , Param "/bin/sh"
+      , Param "-c"
+      , Param $
+          "n=$(cat /var/run/wireguard/" <> ifName <> ".name 2>/dev/null) && "
+            <> wg
+            <> " show \"$n\" >/dev/null 2>&1"
+      ]
 
-  startJob :: Property OSDarwin
-  startJob =
+  -- `launchctl kickstart` blocks forever when launchd is waiting for a
+  -- missing executable to appear, so unload and load the job again instead.
+  reloadJob :: Property OSDarwin
+  reloadJob =
     tightenTargets $
-      cmdProperty "sudo" ["launchctl", "kickstart", "-k", "system/" <> launchdLabel]
+      scriptProperty
+        [ "sudo launchctl bootout system/" <> launchdLabel <> " 2>/dev/null || true"
+        , "sudo launchctl bootstrap system " <> plistPath
+        ]
         `assume` MadeChange
 
   loadPlist :: Property OSDarwin
