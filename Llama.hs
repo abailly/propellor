@@ -88,7 +88,7 @@ llamaService (User svcUserName) cfg =
     { svcName = llamaServiceName
     , svcUserName
     , svcProgram = llamaServerArgs cfg
-    , svcWorkingDir = "/tmp"
+    , svcWorkingDir = "/Users" </> svcUserName
     , svcStdoutPath = llamaLogDir ++ "/llama-server.log"
     , svcStderrPath = llamaLogDir ++ "/llama-server.err"
     , svcEnvironment =
