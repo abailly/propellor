@@ -44,8 +44,24 @@ data LlamaConfig = LlamaConfig
   -- ^ Maximum number of layers in VRAM
   , llamaVerbose :: Bool
   -- ^ Maximum logs verbosity
+  , llamaMaxSlot :: Int
+  -- ^ Maximum number of slots
+  -- Each slot can serve in parallel requests  but maintains a KV cache therefore consuming
+  -- memory.
+  , llamaCacheType :: (CacheType, CacheType)
+  -- ^ Cache type quantization
   }
   deriving (Show, Eq)
+
+data CacheType = F32 | F16 | Q8_0 | Q4_0
+  deriving (Eq)
+
+instance Show CacheType where
+  show = \case
+    F32 -> "f32"
+    F16 -> "f16"
+    Q8_0 -> "q8_0"
+    Q4_0 -> "q4_0"
 
 data PoolingType = None | Mean | Cls | Last | Rank
   deriving (Eq)
@@ -74,6 +90,8 @@ llamaServerArgs cfg =
     ++ ["-c", show (llamaContextSize cfg)]
     ++ ["-ub", show (llamaMaxBatchSize cfg)]
     ++ ["-ngl", show (llamaMaxLayersInVRAM cfg)]
+    ++ ["-np", show (llamaMaxSlot cfg)]
+    ++ ["-ctk", show (fst $ llamaCacheType cfg), "-ctv", show (fst $ llamaCacheType cfg)]
     ++ ["-v" | llamaVerbose cfg]
  where
   llamaModelArgs = \case

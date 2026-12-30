@@ -12,7 +12,7 @@ import Caddy (CGIConfiguration (..), CaddyConfiguration (..), Matcher (..), Reve
 import Cardano (CardanoNetwork (..))
 import qualified Cardano
 import qualified CardanoUp
-import Llama (LlamaConfig (..), LlamaModel (..), PoolingType (..), llamaService)
+import Llama (CacheType (..), LlamaConfig (..), LlamaModel (..), PoolingType (..), llamaService)
 import Propellor
 import Propellor.Base (combineModes, liftIO, removeDirectoryRecursive, withPrivData, (</>))
 import qualified Propellor.Property.Apt as Apt
@@ -122,10 +122,17 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.upgrade
       & macProps
-      & Darwin.running (llamaServer user $ (llamaConfig "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
+      & Darwin.running (llamaServer user conf)
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
+  conf =
+    (llamaConfig "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF:Q4_K_M" wgMacMini2)
+      { llamaEmbeddings = False
+      , llamaVerbose = True
+      , llamaMaxSlot = 1
+      , llamaCacheType = (Q8_0, Q8_0)
+      }
 
 macProps :: Property Darwin
 macProps =
@@ -142,10 +149,12 @@ llamaConfig model peer =
     , llamaPort = 9900
     , llamaHost = Wireguard.peerAddress peer
     , llamaPooling = Cls
-    , llamaContextSize = 65536
+    , llamaContextSize = 32768
     , llamaMaxBatchSize = 4096
     , llamaMaxLayersInVRAM = 99
     , llamaVerbose = False
+    , llamaMaxSlot = 4
+    , llamaCacheType = (F16, F16)
     }
 
 llamaServer :: User -> LlamaConfig -> Darwin.Service
