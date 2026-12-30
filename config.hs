@@ -122,7 +122,7 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.upgrade
       & macProps
-      & Darwin.running (llamaServer user $ (llamaConfig "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
+      & Darwin.running (llamaServer user $ (llamaConfig "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
@@ -142,7 +142,7 @@ llamaConfig model peer =
     , llamaPort = 9900
     , llamaHost = Wireguard.peerAddress peer
     , llamaPooling = Cls
-    , llamaContextSize = 4096
+    , llamaContextSize = 65536
     , llamaMaxBatchSize = 4096
     , llamaMaxLayersInVRAM = 99
     , llamaVerbose = False
