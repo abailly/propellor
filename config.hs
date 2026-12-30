@@ -127,7 +127,7 @@ mac_mini_2 =
  where
   user = User "arnaud"
   conf =
-    (llamaConfig "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF:Q4_K_M" wgMacMini2)
+    (llamaConfig "mistralai/Devstral-Small-2-24B-Instruct-2512" wgMacMini2)
       { llamaEmbeddings = False
       , llamaVerbose = True
       , llamaMaxSlot = 1
