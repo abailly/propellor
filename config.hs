@@ -127,7 +127,7 @@ mac_mini_2 =
  where
   user = User "arnaud"
   conf =
-    (llamaConfig "unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF:Q4_K_M" wgMacMini2)
+    (llamaConfig "ggml-org/gpt-oss-20b-GGUF" wgMacMini2)
       { llamaEmbeddings = False
       , llamaVerbose = True
       , llamaMaxSlot = 1
