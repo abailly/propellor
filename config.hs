@@ -122,7 +122,7 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.upgrade
       & macProps
-      & Darwin.running (llamaServer user $ (llamaConfig "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
+      & Darwin.running (llamaServer user $ (llamaConfig "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
