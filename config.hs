@@ -121,7 +121,7 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.update
       & macProps
-      & Darwin.running (llamaServer user $ (llamaConfig "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False})
+      & Darwin.running (llamaServer user $ (llamaConfig "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False, llamaVerbose = True})
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
@@ -144,6 +144,7 @@ llamaConfig model peer =
     , llamaContextSize = 4096
     , llamaMaxBatchSize = 4096
     , llamaMaxLayersInVRAM = 99
+    , llamaVerbose = False
     }
 
 llamaServer :: User -> LlamaConfig -> Darwin.Service

@@ -42,6 +42,8 @@ data LlamaConfig = LlamaConfig
   -- ^ Physical maximum batch size
   , llamaMaxLayersInVRAM :: Int
   -- ^ Maximum number of layers in VRAM
+  , llamaVerbose :: Bool
+  -- ^ Maximum logs verbosity
   }
   deriving (Show, Eq)
 
