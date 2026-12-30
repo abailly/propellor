@@ -108,7 +108,7 @@ mac_mini_1 =
       & User.spinUser user
       & Brew.upgrade
       & macProps
-      & Darwin.running (llamaServer "gpustack/bge-m3-GGUF:Q8_0" user wgMacMini1)
+      & Darwin.running (llamaServer user $ llamaConfig "gpustack/bge-m3-GGUF:Q8_0" wgMacMini1)
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini1) wgHub wgHubEndpoint
  where
   user = User "arnaudbailly"
@@ -121,7 +121,7 @@ mac_mini_2 =
       & User.spinUser user
       & Brew.update
       & macProps
-      & Darwin.running (llamaServer "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Q4_K_M" user wgMacMini2)
+      & Darwin.running (llamaServer user $ (llamaConfig "JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF:Q4_K_M" wgMacMini2){llamaEmbeddings = False})
       & Wireguard.darwinClientInstalled (Wireguard.peerAddress wgMacMini2) wgHub wgHubEndpoint
  where
   user = User "arnaud"
@@ -133,20 +133,21 @@ macProps =
     <> Brew.installed "htop"
     <> Brew.installed "llama.cpp"
 
-llamaServer :: String -> User -> Wireguard.WgPeer -> Darwin.Service
-llamaServer model user peer =
-  llamaService
-    user
-    LlamaConfig
-      { llamaModel = HuggingFaceModel model Nothing
-      , llamaEmbeddings = True
-      , llamaPort = 9900
-      , llamaHost = Wireguard.peerAddress peer
-      , llamaPooling = Cls
-      , llamaContextSize = 4096
-      , llamaMaxBatchSize = 4096
-      , llamaMaxLayersInVRAM = 99
-      }
+llamaConfig :: String -> Wireguard.WgPeer -> LlamaConfig
+llamaConfig model peer =
+  LlamaConfig
+    { llamaModel = HuggingFaceModel model Nothing
+    , llamaEmbeddings = True
+    , llamaPort = 9900
+    , llamaHost = Wireguard.peerAddress peer
+    , llamaPooling = Cls
+    , llamaContextSize = 4096
+    , llamaMaxBatchSize = 4096
+    , llamaMaxLayersInVRAM = 99
+    }
+
+llamaServer :: User -> LlamaConfig -> Darwin.Service
+llamaServer user config = llamaService user config
 
 clermont :: Host
 clermont =
