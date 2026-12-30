@@ -91,13 +91,14 @@ wgHub = Wireguard.WgPeer "cardano.hydra.bzh" "2QT3xr2E3+3S81sbjKK6FeUKzZ7jmACsdL
 wgHubEndpoint :: Wireguard.Endpoint
 wgHubEndpoint = Wireguard.Endpoint "95.217.84.233" 51820
 
-wgClermont, wgMacMini1, wgMacMini2 :: Wireguard.WgPeer
+wgClermont, wgMacMini1, wgMacMini2, wgLaptop :: Wireguard.WgPeer
 wgClermont = Wireguard.WgPeer "clermont" "z6iOVvevcGvxoAy0c/3nePF+shhlPk0kLEYs8FpVbzo=" "10.10.0.3"
 wgMacMini1 = Wireguard.WgPeer "mac-mini.local" "flYqACOXcjWYw2he0Tqh4J8o2P8CT17wpSwmjQxBgmU=" "10.10.0.4"
 wgMacMini2 = Wireguard.WgPeer "mac-mini-2.local" "6uyW6LP8mpucffapVtencVm3pDx/M5Rr1z2knVymr3c=" "10.10.0.5"
+wgLaptop = Wireguard.WgPeer "mbp" "yTk0UCITWKGIRMeOTioEsvfiE+dhPYxOlaZ2oePVpgA=" "10.10.0.6"
 
 wgClients :: [Wireguard.WgPeer]
-wgClients = [wgClermont, wgMacMini1, wgMacMini2]
+wgClients = [wgClermont, wgMacMini1, wgMacMini2, wgLaptop]
 
 -- An example host.
 mac_mini_1 :: Host
