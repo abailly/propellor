@@ -74,6 +74,7 @@ llamaServerArgs cfg =
     ++ ["-c", show (llamaContextSize cfg)]
     ++ ["-ub", show (llamaMaxBatchSize cfg)]
     ++ ["-ngl", show (llamaMaxLayersInVRAM cfg)]
+    ++ ["-v" | llamaVerbose cfg]
  where
   llamaModelArgs = \case
     LocalModel path -> ["-m", path]
