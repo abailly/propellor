@@ -56,10 +56,6 @@ instance Show PoolingType where
     Last -> "last"
     Rank -> "rank"
 
--- | Default paths for llama-server logs.
-llamaLogDir :: FilePath
-llamaLogDir = "/var/log/llama"
-
 -- | Service name for llama-server.
 llamaServiceName :: String
 llamaServiceName = "com.llama.server"
